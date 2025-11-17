@@ -1,0 +1,73 @@
+- name: Deploy Travel Frontend (Vite + React)
+  hosts: frontend
+  become: yes
+
+  vars:
+    repo_url: "https://github.com/suneethabulla/travel-frontend.git"
+    app_dir: /var/www/travel-frontend
+    node_version: "18"
+
+  tasks:
+    - name: Install required packages
+      apt:
+        name:
+          - git
+          - nginx
+          - curl
+        update_cache: yes
+        state: present
+
+    - name: Install NodeJS {{ node_version }}
+      shell: |
+        curl -fsSL https://deb.nodesource.com/setup_{{ node_version }} | bash -
+        apt install -y nodejs
+      args:
+        warn: false
+
+    - name: Remove old app directory
+      file:
+        path: "{{ app_dir }}"
+        state: absent
+
+    - name: Clone frontend repo
+      git:
+        repo: "{{ repo_url }}"
+        dest: "{{ app_dir }}"
+        version: main
+
+    - name: Install npm dependencies
+      command: npm install
+      args:
+        chdir: "{{ app_dir }}"
+
+    - name: Build frontend
+      command: npm run build
+      args:
+        chdir: "{{ app_dir }}"
+
+    - name: Copy build to Nginx web root
+      copy:
+        src: "{{ app_dir }}/dist/"
+        dest: "/var/www/html/"
+        owner: www-data
+        group: www-data
+        mode: "0644"
+        remote_src: yes
+
+    - name: Deploy Nginx site config
+      template:
+        src: "templates/nginx.conf.j2"
+        dest: "/etc/nginx/sites-available/travel-frontend"
+      notify: Restart Nginx
+
+    - name: Enable Nginx site
+      file:
+        src: "/etc/nginx/sites-available/travel-frontend"
+        dest: "/etc/nginx/sites-enabled/travel-frontend"
+        state: link
+
+  handlers:
+    - name: Restart Nginx
+      service:
+        name: nginx
+        state: restarted
